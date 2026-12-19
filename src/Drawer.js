@@ -9,6 +9,9 @@ import CssBaseline from "@material-ui/core/CssBaseline";
 import Typography from "@material-ui/core/Typography";
 import Divider from "@material-ui/core/Divider";
 import IconButton from "@material-ui/core/IconButton";
+import ButtonBase from "@material-ui/core/ButtonBase";
+import Popover from "@material-ui/core/Popover";
+import Slider from "@material-ui/core/Slider";
 import MenuIcon from "@material-ui/icons/Menu";
 import ChevronLeftIcon from "@material-ui/icons/ChevronLeft";
 import ChevronRightIcon from "@material-ui/icons/ChevronRight";
@@ -21,7 +24,6 @@ import OpenInNewIcon from "@material-ui/icons/OpenInNew";
 
 import Grid from "@material-ui/core/Grid";
 import axios from "axios";
-import Background from "./radio.png";
 import Card from "@material-ui/core/Card";
 import CardContent from "@material-ui/core/CardContent";
 import PlayArrowIcon from "@material-ui/icons/PlayArrow";
@@ -29,24 +31,61 @@ import Accordion from "@material-ui/core/Accordion";
 import AccordionSummary from "@material-ui/core/AccordionSummary";
 import AccordionDetails from "@material-ui/core/AccordionDetails";
 import ExpandMoreIcon from "@material-ui/icons/ExpandMore";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import PauseIcon from "@material-ui/icons/Pause";
-import Fab from "@material-ui/core/Fab";
+import FavoriteIcon from "@material-ui/icons/Favorite";
+import FavoriteBorderIcon from "@material-ui/icons/FavoriteBorder";
+import VolumeDownIcon from "@material-ui/icons/VolumeDown";
+import VolumeOffIcon from "@material-ui/icons/VolumeOff";
+import VolumeUpIcon from "@material-ui/icons/VolumeUp";
 
 const drawerWidth = 240;
+const STATION_BATCH_SIZE = 32;
+const RADIO_FALLBACK_IMAGE = `${process.env.PUBLIC_URL.replace(
+  /\/$/,
+  ""
+)}/radio-icon.svg`;
+const getStationId = (station) =>
+  station.stationuuid || station.changeuuid;
+
 const useStyles = makeStyles((theme) => ({
   search: {
     position: "relative",
+    display: "flex",
+    alignItems: "center",
     borderRadius: theme.shape.borderRadius,
     backgroundColor: fade(theme.palette.common.white, 0.15),
     "&:hover": {
       backgroundColor: fade(theme.palette.common.white, 0.25),
     },
     marginLeft: 0,
-    width: "100%",
+    width: 48,
+    flexShrink: 0,
     [theme.breakpoints.up("sm")]: {
       marginLeft: theme.spacing(1),
       width: "auto",
+    },
+  },
+  searchCollapsed: {
+    [theme.breakpoints.down("xs")]: {
+      "& $inputRoot": {
+        display: "none",
+      },
+    },
+  },
+  searchExpanded: {
+    [theme.breakpoints.down("xs")]: {
+      width: 140,
+      maxWidth: "calc(100vw - 120px)",
+      "& $inputRoot": {
+        width: "calc(100% - 48px)",
+        flex: 1,
+        minWidth: 0,
+        order: 1,
+      },
+      "& $mobileSearchToggle": {
+        order: 2,
+      },
     },
   },
   searchIcon: {
@@ -57,16 +96,62 @@ const useStyles = makeStyles((theme) => ({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    [theme.breakpoints.down("xs")]: {
+      display: "none",
+    },
+  },
+  mobileSearchToggle: {
+    display: "none",
+    [theme.breakpoints.down("xs")]: {
+      display: "inline-flex",
+      color: "inherit",
+    },
+  },
+  desktopSearchClose: {
+    display: "none",
+    [theme.breakpoints.up("sm")]: {
+      display: "inline-flex",
+      color: "inherit",
+    },
   },
   inputRoot: {
     color: "inherit",
   },
+  stationInfo: {
+    flexGrow: 1,
+    minWidth: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stationTitle: {
+    minWidth: 0,
+    maxWidth: "100%",
+    margin: theme.spacing(0, 1),
+    color: "inherit",
+    justifyContent: "flex-start",
+    textAlign: "left",
+    overflow: "hidden",
+    flex: "0 1 auto",
+  },
+  playbackControl: {
+    color: "inherit",
+    flexShrink: 0,
+  },
+  volumePopoverContent: {
+    width: 180,
+    padding: theme.spacing(2),
+  },
+
   inputInput: {
     padding: theme.spacing(1, 1, 1, 0),
     // vertical padding + font size from searchIcon
     paddingLeft: `calc(1em + ${theme.spacing(4)}px)`,
     transition: theme.transitions.create("width"),
     width: "100%",
+    [theme.breakpoints.down("xs")]: {
+      paddingLeft: theme.spacing(1),
+    },
     [theme.breakpoints.up("sm")]: {
       width: "1ch",
       "&:focus": {
@@ -103,6 +188,9 @@ const useStyles = makeStyles((theme) => ({
   },
   menuButton: {
     marginRight: 36,
+    [theme.breakpoints.down("xs")]: {
+      marginRight: theme.spacing(1),
+    },
   },
   hide: {
     display: "none",
@@ -158,11 +246,6 @@ const useStyles = makeStyles((theme) => ({
     display: "flex",
     flexDirection: "column",
   },
-  playIcon: {
-    height: 35,
-    width: 35,
-    flex: "0 0 auto",
-  },
   controls: {
     display: "flex",
     alignItems: "center",
@@ -180,16 +263,158 @@ export default function MiniDrawer() {
   const [stations, setStations] = useState([]);
   const [counties, setCounties] = useState([]);
   const [stranaDisplay, setstranaDisplay] = useState("World Web Radio");
+  const [selectedCountry, setSelectedCountry] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
   const theme = useTheme();
   const [selectedIndex, setSelectedIndex] = React.useState();
   const [open, setOpen] = React.useState(false);
+  const [activeView, setActiveView] = useState("stations");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [desktopSearchOpen, setDesktopSearchOpen] = useState(false);
+  const searchContainerRef = useRef(null);
+  const audioRef = useRef(null);
+  const [volume, setVolume] = useState(1);
+  const [volumeAnchorEl, setVolumeAnchorEl] = useState(null);
+  const [playingStationId, setPlayingStationId] = useState(null);
+  const [currentStation, setCurrentStation] = useState(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [streamMetadata, setStreamMetadata] = useState(null);
+  const [visibleStationCount, setVisibleStationCount] = useState(
+    STATION_BATCH_SIZE
+  );
+  const stationListEndRef = useRef(null);
+  const [favoriteStations, setFavoriteStations] = useState(() => {
+    try {
+      const savedFavorites = localStorage.getItem("world-web-radio-favorites");
+      return savedFavorites ? JSON.parse(savedFavorites) : [];
+    } catch (error) {
+      console.log("Error loading favorites - ", error);
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem(
+      "world-web-radio-favorites",
+      JSON.stringify(favoriteStations)
+    );
+  }, [favoriteStations]);
+
+  useEffect(() => {
+    if (!searchOpen) return undefined;
+
+    const closeSearchOnOutsideClick = (event) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(event.target)
+      ) {
+        setSearchOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", closeSearchOnOutsideClick);
+    document.addEventListener("touchstart", closeSearchOnOutsideClick);
+    return () => {
+      document.removeEventListener("mousedown", closeSearchOnOutsideClick);
+      document.removeEventListener("touchstart", closeSearchOnOutsideClick);
+    };
+  }, [searchOpen]);
+
+  useEffect(() => {
+    if (!currentStation || !isPlaying) {
+      setStreamMetadata((metadata) =>
+        metadata && metadata.loading
+          ? { ...metadata, loading: false }
+          : metadata
+      );
+      return undefined;
+    }
+
+    const stationId = getStationId(currentStation);
+    let cancelled = false;
+    let requestInProgress = false;
+
+    setStreamMetadata({
+      stationId,
+      title: null,
+      loading: true,
+      error: false,
+    });
+
+    const updateStreamMetadata = async () => {
+      if (requestInProgress) return;
+      requestInProgress = true;
+
+      try {
+        const response = await fetch(
+          `/.netlify/functions/now-playing?stationuuid=${encodeURIComponent(
+            stationId
+          )}`
+        );
+        if (!response.ok) {
+          throw new Error(`Metadata request failed: ${response.status}`);
+        }
+
+        const result = await response.json();
+        if (cancelled) return;
+
+        const title =
+          typeof result.title === "string" ? result.title.trim() : "";
+        setStreamMetadata({
+          stationId,
+          title: title || null,
+          loading: false,
+          error: false,
+        });
+      } catch (error) {
+        if (cancelled) return;
+        console.error("Unable to retrieve live track metadata", error);
+        setStreamMetadata({
+          stationId,
+          title: null,
+          loading: false,
+          error: true,
+        });
+      } finally {
+        requestInProgress = false;
+      }
+    };
+
+    updateStreamMetadata();
+    const intervalId = window.setInterval(updateStreamMetadata, 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [currentStation, isPlaying]);
+
+  const isFavorite = (station) =>
+    favoriteStations.some(
+      (favorite) => getStationId(favorite) === getStationId(station)
+    );
+
+  const toggleFavorite = (station) => {
+    if (isFavorite(station)) {
+      setFavoriteStations((favorites) =>
+        favorites.filter(
+          (favorite) => getStationId(favorite) !== getStationId(station)
+        )
+      );
+    } else {
+      setFavoriteStations((favorites) => [...favorites, station]);
+    }
+  };
   const handleDrawerOpen = () => {
     setOpen(true);
   };
-  const audio = document.getElementById("audio");
-  const [PlayButton, setPlayButton] = useState(true);
+  const scrollToTop = () => window.scrollTo(0, 0);
+
   const handleMenuItemClick = (index, strana) => {
+    scrollToTop();
     setSelectedIndex(index);
+    setSelectedCountry(strana);
+    setSearchQuery("");
+    setActiveView("stations");
     GetCountryStations(strana.name);
     setstranaDisplay(strana.name + " - " + strana.stationcount + " Stations");
     setOpen(false);
@@ -200,7 +425,38 @@ export default function MiniDrawer() {
   };
 
   const HandleSearch = (e) => {
-    if (e.target.value.length > 3) GetSearchStations(e.target.value);
+    const query = e.target.value;
+    scrollToTop();
+    setSearchQuery(query);
+    if (query.length > 0) {
+      setSelectedCountry(null);
+      setSelectedIndex(undefined);
+    }
+    if (query.length > 3) {
+      setActiveView("stations");
+      GetSearchStations(query);
+    } else if (query.length === 0) {
+      restoreStations();
+    }
+  };
+
+  const restoreStations = () => {
+    setActiveView("stations");
+    if (selectedCountry) {
+      GetCountryStations(selectedCountry.name);
+      setstranaDisplay(
+        selectedCountry.name + " - " + selectedCountry.stationcount + " Stations"
+      );
+    } else {
+      GetLastClicksStations();
+      setstranaDisplay("World Web Radio");
+    }
+  };
+
+  const clearSearch = () => {
+    if (searchQuery.length === 0) return;
+    setSearchQuery("");
+    restoreStations();
   };
   const GetSearchStations = async (myInnerStation) => {
     try {
@@ -208,6 +464,7 @@ export default function MiniDrawer() {
         "https://de1.api.radio-browser.info/json/stations/search?name=" +
           myInnerStation
       );
+      setVisibleStationCount(STATION_BATCH_SIZE);
       setStations(response.data);
     } catch (e) {
       console.log("Error happens in HandleSearch - ", e);
@@ -220,6 +477,7 @@ export default function MiniDrawer() {
         "https://de1.api.radio-browser.info/json/stations/bycountry/" +
           myInnerStation
       );
+      setVisibleStationCount(STATION_BATCH_SIZE);
       setStations(response.data);
     } catch (e) {
       console.log("Error happens in GetCountryStations - ", e);
@@ -230,6 +488,7 @@ export default function MiniDrawer() {
       const response = await axios.request(
         "https://de1.api.radio-browser.info/json/stations/lastclick/33"
       );
+      setVisibleStationCount(STATION_BATCH_SIZE);
       setStations(response.data);
     } catch (e) {
       console.log("Error happens in GetLastClicksStations - ", e);
@@ -267,28 +526,110 @@ export default function MiniDrawer() {
     tmp.close();
   };
 
-  const playMe = async (e) => {
+  const playMe = async (station) => {
     try {
-      var source = document.getElementById("audioSource");
-      console.log(e);
-      source.src = e;
-      audio.load(); //call this to just preload the audio without playing
+      const audio = audioRef.current;
+      if (!audio) {
+        throw new Error("Audio player is not available");
+      }
+
+      const stationId = getStationId(station);
+      if (
+        playingStationId === stationId &&
+        currentStation.url_resolved === station.url_resolved
+      ) {
+        if (audio.paused) {
+          await audio.play();
+          setIsPlaying(true);
+        } else {
+          audio.pause();
+          setIsPlaying(false);
+        }
+        return;
+      }
+
+      const source = audio.querySelector("source");
+      source.src = station.url_resolved;
+      audio.volume = volume;
       audio.crossOrigin = "anonymous";
-      audio.play(); //call this to play the song right away
-      setPlayButton(false);
+      audio.load();
+      setPlayingStationId(stationId);
+      setCurrentStation(station);
+      await audio.play();
+      setIsPlaying(true);
     } catch (error) {
       console.log("Error happens in playMe - ", error);
+      setIsPlaying(false);
     }
   };
 
-  const stopMe = () => {
-    if (!audio.paused) {
-      audio.pause();
-      setPlayButton(true);
-    } else {
-      audio.play();
-      setPlayButton(false);
+  const handleVolumeChange = (_event, value) => {
+    const nextVolume = value / 100;
+    setVolume(nextVolume);
+    if (audioRef.current) {
+      audioRef.current.volume = nextVolume;
     }
+  };
+
+  const filteredStations = useMemo(() => {
+    const displayedStations =
+      activeView === "favorites"
+        ? favoriteStations
+        : activeView === "current" && currentStation
+        ? [currentStation]
+        : stations;
+
+    return [...displayedStations]
+      .sort((a, b) => b.clickcount - a.clickcount)
+      .filter((station) => station.url_resolved.slice(-4) !== "m3u8");
+  }, [activeView, currentStation, favoriteStations, stations]);
+
+  useEffect(() => {
+    if (visibleStationCount >= filteredStations.length) return undefined;
+
+    const sentinel = stationListEndRef.current;
+    if (!sentinel || typeof IntersectionObserver === "undefined") {
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleStationCount((count) =>
+            Math.min(count + STATION_BATCH_SIZE, filteredStations.length)
+          );
+        }
+      },
+      { rootMargin: "200px 0px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [filteredStations.length, visibleStationCount]);
+
+  const showFavorites = () => {
+    scrollToTop();
+    setActiveView("favorites");
+    setVisibleStationCount(STATION_BATCH_SIZE);
+    setSearchQuery("");
+    setSelectedCountry(null);
+    setSelectedIndex(undefined);
+    setSearchOpen(false);
+    setstranaDisplay("Favorite Stations");
+    setOpen(false);
+  };
+
+  const showCurrentStation = () => {
+    setActiveView("current");
+    setVisibleStationCount(STATION_BATCH_SIZE);
+    setSearchQuery("");
+    setSearchOpen(false);
+    setstranaDisplay(currentStation.name);
+    setOpen(false);
+  };
+
+  const handleStationPlay = (station) => {
+    setstranaDisplay(station.name);
+    playMe(station);
   };
 
   // const onScroll = () => {
@@ -307,7 +648,13 @@ export default function MiniDrawer() {
           [classes.appBarShift]: open,
         })}
       >
-        <Toolbar style={{ display: "flex", justifyContent: "space-between" }}>
+        <Toolbar
+          style={{
+            display: "flex",
+            flexWrap: "nowrap",
+            justifyContent: "space-between",
+          }}
+        >
           <IconButton
             color="inherit"
             aria-label="open drawer"
@@ -320,28 +667,91 @@ export default function MiniDrawer() {
             <MenuIcon />
           </IconButton>
 
-          <Typography variant="h6" noWrap>
-            {stranaDisplay}
-          </Typography>
-          <audio id="audio">
+          <div className={classes.stationInfo}>
+            {currentStation ? (
+              <ButtonBase
+                className={classes.stationTitle}
+                onClick={showCurrentStation}
+              >
+                <Typography variant="h6" noWrap>
+                  {currentStation.name}
+                </Typography>
+              </ButtonBase>
+            ) : (
+              <Typography className={classes.stationTitle} variant="h6" noWrap>
+                {stranaDisplay}
+              </Typography>
+            )}
+            {currentStation && (
+              <IconButton
+                className={classes.playbackControl}
+                aria-label={isPlaying ? "Pause station" : "Play station"}
+                onClick={() => playMe(currentStation)}
+              >
+                {isPlaying ? <PauseIcon /> : <PlayArrowIcon />}
+              </IconButton>
+            )}
+            {currentStation && (
+              <IconButton
+                className={classes.playbackControl}
+                aria-label="Adjust volume"
+                aria-haspopup="true"
+                aria-expanded={Boolean(volumeAnchorEl)}
+                aria-controls={volumeAnchorEl ? "volume-controls" : undefined}
+                title={`Volume ${Math.round(volume * 100)}%`}
+                onClick={(event) => setVolumeAnchorEl(event.currentTarget)}
+              >
+                {volume === 0 ? (
+                  <VolumeOffIcon />
+                ) : volume <= 0.5 ? (
+                  <VolumeDownIcon />
+                ) : (
+                  <VolumeUpIcon />
+                )}
+              </IconButton>
+            )}
+          </div>
+          <Popover
+            id="volume-controls"
+            open={Boolean(volumeAnchorEl)}
+            anchorEl={volumeAnchorEl}
+            onClose={() => setVolumeAnchorEl(null)}
+            anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+            transformOrigin={{ vertical: "top", horizontal: "center" }}
+          >
+            <div className={classes.volumePopoverContent}>
+              <Typography id="volume-slider-label" variant="body2">
+                Volume {Math.round(volume * 100)}%
+              </Typography>
+              <Slider
+                aria-labelledby="volume-slider-label"
+                min={0}
+                max={100}
+                value={Math.round(volume * 100)}
+                onChange={handleVolumeChange}
+                valueLabelDisplay="auto"
+              />
+            </div>
+          </Popover>
+          <audio id="audio" ref={audioRef}>
             <source id="audioSource" src="" />
           </audio>
-          <Fab
-            className={classes.playIcon}
-            color="secondary"
-            aria-label="pause"
-            onClick={stopMe}
-            size="small"
+          <div
+            ref={searchContainerRef}
+            className={clsx(classes.search, {
+              [classes.searchCollapsed]: !searchOpen,
+              [classes.searchExpanded]: searchOpen,
+            })}
           >
-            {PlayButton ? <PlayArrowIcon /> : <PauseIcon />}
-          </Fab>
-          <div className={classes.search}>
             <div className={classes.searchIcon}>
               <SearchIcon />
             </div>
             <InputBase
+              value={searchQuery}
               onChange={HandleSearch}
-              onClick={(e) => (e.target.value = "")}
+              onClick={clearSearch}
+              onFocus={() => setDesktopSearchOpen(true)}
+              onBlur={() => setDesktopSearchOpen(false)}
               placeholder="Search…"
               classes={{
                 root: classes.inputRoot,
@@ -349,6 +759,27 @@ export default function MiniDrawer() {
               }}
               inputProps={{ "aria-label": "search" }}
             />
+            <IconButton
+              className={classes.mobileSearchToggle}
+              aria-label={searchOpen ? "Close search" : "Open search"}
+              onClick={() => setSearchOpen((isOpen) => !isOpen)}
+            >
+              {searchOpen ? <ChevronRightIcon /> : <SearchIcon />}
+            </IconButton>
+            <IconButton
+              className={clsx(classes.desktopSearchClose, {
+                [classes.hide]: !desktopSearchOpen,
+              })}
+              aria-label="Close search"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                const input = searchContainerRef.current.querySelector("input");
+                input.blur();
+                setDesktopSearchOpen(false);
+              }}
+            >
+              <ChevronRightIcon />
+            </IconButton>
           </div>
         </Toolbar>
       </AppBar>
@@ -374,6 +805,17 @@ export default function MiniDrawer() {
             )}
           </IconButton>
         </div>
+        <Divider />
+        <List>
+          <ListItem
+            button
+            selected={activeView === "favorites"}
+            onClick={showFavorites}
+          >
+            <FavoriteIcon style={{ marginRight: 16 }} />
+            <ListItemText primary={`Favorites (${favoriteStations.length})`} />
+          </ListItem>
+        </List>
         <Divider />
         <Accordion>
           <AccordionSummary
@@ -411,21 +853,69 @@ export default function MiniDrawer() {
           <Grid container className={classes.root} spacing={1}>
             <Grid item xs={12}>
               <Grid container justify="center" spacing={2}>
-                {stations
-                  .sort((a, b) => b.clickcount - a.clickcount)
-                  .filter((item) => item.url_resolved.slice(-4) !== "m3u8").slice(0,32)
-                  .map((item) => (
-                    <Card className={classes.rootCard} key={item.changeuuid}>
+                {activeView === "favorites" && favoriteStations.length === 0 && (
+                  <Typography variant="h6">
+                    No favorite stations yet. Mark a station with the heart icon.
+                  </Typography>
+                )}
+                {filteredStations
+                  .slice(0, visibleStationCount)
+                  .map((item) => {
+                    const isCurrentStationCard =
+                      currentStation &&
+                      getStationId(item) === getStationId(currentStation);
+                    const cardMetadata =
+                      streamMetadata &&
+                      streamMetadata.stationId === getStationId(item)
+                        ? streamMetadata
+                        : null;
+
+                    return (
+                    <Card
+                      className={classes.rootCard}
+                      key={getStationId(item)}
+                    >
                       <div className={classes.details}>
                         <div className={classes.controls}>
+                          <Tooltip
+                            title={
+                              isFavorite(item)
+                                ? "Remove from favorites"
+                                : "Add to favorites"
+                            }
+                          >
+                            <IconButton
+                              aria-label={
+                                isFavorite(item)
+                                  ? "Remove from favorites"
+                                  : "Add to favorites"
+                              }
+                              onClick={() => toggleFavorite(item)}
+                            >
+                              {isFavorite(item) ? (
+                                <FavoriteIcon />
+                              ) : (
+                                <FavoriteBorderIcon />
+                              )}
+                            </IconButton>
+                          </Tooltip>
                           <IconButton
-                            aria-label="play/pause"
+                            aria-label={
+                              playingStationId === getStationId(item) &&
+                              isPlaying
+                                ? `Pause ${item.name}`
+                                : `Play ${item.name}`
+                            }
                             onClick={() => {
-                              setstranaDisplay(item.name);
-                              playMe(item.url_resolved);
+                              handleStationPlay(item);
                             }}
                           >
-                            <PlayArrowIcon />
+                            {playingStationId === getStationId(item) &&
+                            isPlaying ? (
+                              <PauseIcon />
+                            ) : (
+                              <PlayArrowIcon />
+                            )}
                           </IconButton>
                           <Tooltip title="Play in pop-up window">
                             <IconButton
@@ -447,24 +937,45 @@ export default function MiniDrawer() {
                           <Typography component="div" variant="body1">
                             {item.name}
                           </Typography>
+                          {isCurrentStationCard &&
+                            cardMetadata &&
+                            cardMetadata.title && (
+                              <Typography
+                                component="div"
+                                variant="caption"
+                                noWrap
+                              >
+                                {cardMetadata.title}
+                              </Typography>
+                            )}
                         </CardContent>
                       </div>
                       <img
                         onClick={() => window.open(item.homepage, "_blank")}
                         style={{ objectFit: "contain", cursor: "pointer" }}
-                        src={item.favicon}
+                        src={item.favicon || RADIO_FALLBACK_IMAGE}
                         width="100"
-                        heigth="100"
+                        height="100"
                         alt={item.name}
-                        onError={(e) => {
-                          e.target.onerror = null;
-                          e.target.src = Background;
+                        onError={(event) => {
+                          event.currentTarget.onerror = null;
+                          event.currentTarget.src = RADIO_FALLBACK_IMAGE;
                         }}
                       ></img>
                     </Card>
-                  ))}
+                    );
+                  })}
               </Grid>
             </Grid>
+            {visibleStationCount < filteredStations.length && (
+              <Grid
+                item
+                xs={12}
+                ref={stationListEndRef}
+                style={{ height: 1 }}
+                aria-hidden="true"
+              />
+            )}
           </Grid>
         </div>
       </main>
