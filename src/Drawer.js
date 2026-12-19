@@ -10,8 +10,6 @@ import Typography from "@material-ui/core/Typography";
 import Divider from "@material-ui/core/Divider";
 import IconButton from "@material-ui/core/IconButton";
 import ButtonBase from "@material-ui/core/ButtonBase";
-import Popover from "@material-ui/core/Popover";
-import Slider from "@material-ui/core/Slider";
 import MenuIcon from "@material-ui/icons/Menu";
 import ChevronLeftIcon from "@material-ui/icons/ChevronLeft";
 import ChevronRightIcon from "@material-ui/icons/ChevronRight";
@@ -35,9 +33,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import PauseIcon from "@material-ui/icons/Pause";
 import FavoriteIcon from "@material-ui/icons/Favorite";
 import FavoriteBorderIcon from "@material-ui/icons/FavoriteBorder";
-import VolumeDownIcon from "@material-ui/icons/VolumeDown";
-import VolumeOffIcon from "@material-ui/icons/VolumeOff";
-import VolumeUpIcon from "@material-ui/icons/VolumeUp";
 
 const drawerWidth = 240;
 const STATION_BATCH_SIZE = 32;
@@ -138,11 +133,6 @@ const useStyles = makeStyles((theme) => ({
     color: "inherit",
     flexShrink: 0,
   },
-  volumePopoverContent: {
-    width: 180,
-    padding: theme.spacing(2),
-  },
-
   inputInput: {
     padding: theme.spacing(1, 1, 1, 0),
     // vertical padding + font size from searchIcon
@@ -273,10 +263,6 @@ export default function MiniDrawer() {
   const [desktopSearchOpen, setDesktopSearchOpen] = useState(false);
   const searchContainerRef = useRef(null);
   const audioRef = useRef(null);
-  const audioContextRef = useRef(null);
-  const gainNodeRef = useRef(null);
-  const [volume, setVolume] = useState(1);
-  const [volumeAnchorEl, setVolumeAnchorEl] = useState(null);
   const [playingStationId, setPlayingStationId] = useState(null);
   const [currentStation, setCurrentStation] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -528,34 +514,6 @@ export default function MiniDrawer() {
     tmp.close();
   };
 
-  const prepareAudioOutput = async (audio) => {
-    const AudioContextConstructor =
-      window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextConstructor) {
-      audio.volume = volume;
-      return;
-    }
-
-    if (!audioContextRef.current) {
-      const audioContext = new AudioContextConstructor();
-      const source = audioContext.createMediaElementSource(audio);
-      const gainNode = audioContext.createGain();
-      source.connect(gainNode);
-      gainNode.connect(audioContext.destination);
-      audioContextRef.current = audioContext;
-      gainNodeRef.current = gainNode;
-    }
-
-    audio.volume = 1;
-    gainNodeRef.current.gain.setValueAtTime(
-      volume,
-      audioContextRef.current.currentTime
-    );
-    if (audioContextRef.current.state === "suspended") {
-      await audioContextRef.current.resume();
-    }
-  };
-
   const playMe = async (station) => {
     try {
       const audio = audioRef.current;
@@ -569,7 +527,6 @@ export default function MiniDrawer() {
         currentStation.url_resolved === station.url_resolved
       ) {
         if (audio.paused) {
-          await prepareAudioOutput(audio);
           await audio.play();
           setIsPlaying(true);
         } else {
@@ -583,7 +540,6 @@ export default function MiniDrawer() {
       source.src = station.url_resolved;
       audio.crossOrigin = "anonymous";
       audio.load();
-      await prepareAudioOutput(audio);
       setPlayingStationId(stationId);
       setCurrentStation(station);
       await audio.play();
@@ -591,19 +547,6 @@ export default function MiniDrawer() {
     } catch (error) {
       console.log("Error happens in playMe - ", error);
       setIsPlaying(false);
-    }
-  };
-
-  const handleVolumeChange = (_event, value) => {
-    const nextVolume = value / 100;
-    setVolume(nextVolume);
-    if (gainNodeRef.current && audioContextRef.current) {
-      gainNodeRef.current.gain.setValueAtTime(
-        nextVolume,
-        audioContextRef.current.currentTime
-      );
-    } else if (audioRef.current) {
-      audioRef.current.volume = nextVolume;
     }
   };
 
@@ -727,48 +670,7 @@ export default function MiniDrawer() {
                 {isPlaying ? <PauseIcon /> : <PlayArrowIcon />}
               </IconButton>
             )}
-            {currentStation && (
-              <IconButton
-                className={classes.playbackControl}
-                aria-label="Adjust volume"
-                aria-haspopup="true"
-                aria-expanded={Boolean(volumeAnchorEl)}
-                aria-controls={volumeAnchorEl ? "volume-controls" : undefined}
-                title={`Volume ${Math.round(volume * 100)}%`}
-                onClick={(event) => setVolumeAnchorEl(event.currentTarget)}
-              >
-                {volume === 0 ? (
-                  <VolumeOffIcon />
-                ) : volume <= 0.5 ? (
-                  <VolumeDownIcon />
-                ) : (
-                  <VolumeUpIcon />
-                )}
-              </IconButton>
-            )}
           </div>
-          <Popover
-            id="volume-controls"
-            open={Boolean(volumeAnchorEl)}
-            anchorEl={volumeAnchorEl}
-            onClose={() => setVolumeAnchorEl(null)}
-            anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-            transformOrigin={{ vertical: "top", horizontal: "center" }}
-          >
-            <div className={classes.volumePopoverContent}>
-              <Typography id="volume-slider-label" variant="body2">
-                Volume {Math.round(volume * 100)}%
-              </Typography>
-              <Slider
-                aria-labelledby="volume-slider-label"
-                min={0}
-                max={100}
-                value={Math.round(volume * 100)}
-                onChange={handleVolumeChange}
-                valueLabelDisplay="auto"
-              />
-            </div>
-          </Popover>
           <audio id="audio" ref={audioRef}>
             <source id="audioSource" src="" />
           </audio>
