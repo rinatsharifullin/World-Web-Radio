@@ -273,6 +273,8 @@ export default function MiniDrawer() {
   const [desktopSearchOpen, setDesktopSearchOpen] = useState(false);
   const searchContainerRef = useRef(null);
   const audioRef = useRef(null);
+  const audioContextRef = useRef(null);
+  const gainNodeRef = useRef(null);
   const [volume, setVolume] = useState(1);
   const [volumeAnchorEl, setVolumeAnchorEl] = useState(null);
   const [playingStationId, setPlayingStationId] = useState(null);
@@ -526,6 +528,34 @@ export default function MiniDrawer() {
     tmp.close();
   };
 
+  const prepareAudioOutput = async (audio) => {
+    const AudioContextConstructor =
+      window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) {
+      audio.volume = volume;
+      return;
+    }
+
+    if (!audioContextRef.current) {
+      const audioContext = new AudioContextConstructor();
+      const source = audioContext.createMediaElementSource(audio);
+      const gainNode = audioContext.createGain();
+      source.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+      audioContextRef.current = audioContext;
+      gainNodeRef.current = gainNode;
+    }
+
+    audio.volume = 1;
+    gainNodeRef.current.gain.setValueAtTime(
+      volume,
+      audioContextRef.current.currentTime
+    );
+    if (audioContextRef.current.state === "suspended") {
+      await audioContextRef.current.resume();
+    }
+  };
+
   const playMe = async (station) => {
     try {
       const audio = audioRef.current;
@@ -539,6 +569,7 @@ export default function MiniDrawer() {
         currentStation.url_resolved === station.url_resolved
       ) {
         if (audio.paused) {
+          await prepareAudioOutput(audio);
           await audio.play();
           setIsPlaying(true);
         } else {
@@ -550,9 +581,9 @@ export default function MiniDrawer() {
 
       const source = audio.querySelector("source");
       source.src = station.url_resolved;
-      audio.volume = volume;
       audio.crossOrigin = "anonymous";
       audio.load();
+      await prepareAudioOutput(audio);
       setPlayingStationId(stationId);
       setCurrentStation(station);
       await audio.play();
@@ -566,7 +597,12 @@ export default function MiniDrawer() {
   const handleVolumeChange = (_event, value) => {
     const nextVolume = value / 100;
     setVolume(nextVolume);
-    if (audioRef.current) {
+    if (gainNodeRef.current && audioContextRef.current) {
+      gainNodeRef.current.gain.setValueAtTime(
+        nextVolume,
+        audioContextRef.current.currentTime
+      );
+    } else if (audioRef.current) {
       audioRef.current.volume = nextVolume;
     }
   };
