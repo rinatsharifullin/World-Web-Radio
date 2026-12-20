@@ -1,5 +1,6 @@
 const {
   handler,
+  parseStreamMetadata,
   parseStreamTitle,
 } = require("../netlify/functions/now-playing");
 
@@ -12,6 +13,30 @@ describe("live stream metadata", () => {
 
   test("returns no title when the stream has no track metadata", () => {
     expect(parseStreamTitle("StreamUrl='';")).toBeNull();
+  });
+
+  test("extracts artwork URLs provided in stream metadata", () => {
+    expect(
+      parseStreamMetadata(
+        "StreamTitle='Artist - Song';StreamArt='https://radio.example/cover';"
+      )
+    ).toEqual({
+      title: "Artist - Song",
+      artworkUrl: "https://radio.example/cover",
+    });
+  });
+
+  test("uses StreamUrl as artwork only when it points to an image", () => {
+    expect(
+      parseStreamMetadata(
+        "StreamTitle='Artist - Song';StreamUrl='https://radio.example/cover.jpg';"
+      ).artworkUrl
+    ).toBe("https://radio.example/cover.jpg");
+    expect(
+      parseStreamMetadata(
+        "StreamTitle='Artist - Song';StreamUrl='https://radio.example/';"
+      ).artworkUrl
+    ).toBeNull();
   });
 
   test.each(["Now playing info goes here", "Unknown"])(

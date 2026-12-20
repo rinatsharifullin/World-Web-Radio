@@ -25,14 +25,17 @@ import axios from "axios";
 import Card from "@material-ui/core/Card";
 import CardContent from "@material-ui/core/CardContent";
 import PlayArrowIcon from "@material-ui/icons/PlayArrow";
+import PlayCircleFilledIcon from "@material-ui/icons/PlayCircleFilled";
 import Accordion from "@material-ui/core/Accordion";
 import AccordionSummary from "@material-ui/core/AccordionSummary";
 import AccordionDetails from "@material-ui/core/AccordionDetails";
 import ExpandMoreIcon from "@material-ui/icons/ExpandMore";
 import { useEffect, useMemo, useRef, useState } from "react";
 import PauseIcon from "@material-ui/icons/Pause";
+import PauseCircleFilledIcon from "@material-ui/icons/PauseCircleFilled";
 import FavoriteIcon from "@material-ui/icons/Favorite";
 import FavoriteBorderIcon from "@material-ui/icons/FavoriteBorder";
+import DragIndicatorIcon from "@material-ui/icons/DragIndicator";
 
 const drawerWidth = 240;
 const STATION_BATCH_SIZE = 32;
@@ -132,6 +135,35 @@ const useStyles = makeStyles((theme) => ({
   playbackControl: {
     color: "inherit",
     flexShrink: 0,
+  },
+  cardPlayButton: {
+    padding: theme.spacing(1),
+    "& .MuiSvgIcon-root": {
+      fontSize: 40,
+    },
+  },
+  popupPlayButton: {
+    padding: theme.spacing(1),
+    marginLeft: "auto",
+  },
+  favoriteDragHandle: {
+    padding: theme.spacing(1),
+    cursor: "grab",
+    touchAction: "none",
+    "&:active": {
+      cursor: "grabbing",
+    },
+  },
+  favoriteDragging: {
+    opacity: 0.5,
+  },
+  favoriteDropIndicator: {
+    position: "fixed",
+    pointerEvents: "none",
+    backgroundColor: theme.palette.primary.main,
+    borderRadius: 2,
+    boxShadow: `0 0 0 2px ${theme.palette.background.paper}`,
+    zIndex: theme.zIndex.tooltip,
   },
   inputInput: {
     padding: theme.spacing(1, 1, 1, 0),
@@ -235,10 +267,13 @@ const useStyles = makeStyles((theme) => ({
   details: {
     display: "flex",
     flexDirection: "column",
+    flex: 1,
+    minWidth: 0,
   },
   controls: {
     display: "flex",
     alignItems: "center",
+    width: "100%",
     // paddingLeft: theme.spacing(1),
     // paddingBottom: theme.spacing(1),
   },
@@ -271,6 +306,9 @@ export default function MiniDrawer() {
     STATION_BATCH_SIZE
   );
   const stationListEndRef = useRef(null);
+  const favoriteDragRef = useRef(null);
+  const [draggedFavoriteId, setDraggedFavoriteId] = useState(null);
+  const [favoriteDropTarget, setFavoriteDropTarget] = useState(null);
   const [favoriteStations, setFavoriteStations] = useState(() => {
     try {
       const savedFavorites = localStorage.getItem("world-web-radio-favorites");
@@ -325,6 +363,7 @@ export default function MiniDrawer() {
     setStreamMetadata({
       stationId,
       title: null,
+      artworkUrl: null,
       loading: true,
       error: false,
     });
@@ -348,9 +387,14 @@ export default function MiniDrawer() {
 
         const title =
           typeof result.title === "string" ? result.title.trim() : "";
+        const artworkUrl =
+          typeof result.artworkUrl === "string"
+            ? result.artworkUrl.trim()
+            : null;
         setStreamMetadata({
           stationId,
           title: title || null,
+          artworkUrl: artworkUrl || null,
           loading: false,
           error: false,
         });
@@ -360,6 +404,7 @@ export default function MiniDrawer() {
         setStreamMetadata({
           stationId,
           title: null,
+          artworkUrl: null,
           loading: false,
           error: true,
         });
@@ -391,6 +436,158 @@ export default function MiniDrawer() {
     } else {
       setFavoriteStations((favorites) => [...favorites, station]);
     }
+  };
+  const startFavoriteDrag = (event, station) => {
+    event.preventDefault();
+    if (event.currentTarget.setPointerCapture) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+
+    const stationId = getStationId(station);
+    favoriteDragRef.current = {
+      pointerId: event.pointerId,
+      sourceId: stationId,
+    };
+    setDraggedFavoriteId(stationId);
+    setFavoriteDropTarget(null);
+  };
+
+  const updateFavoriteDrag = (event) => {
+    const drag = favoriteDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const cards = Array.from(
+      document.querySelectorAll("[data-favorite-station-id]")
+    );
+    if (cards.length === 0) return;
+
+    const elementUnderPointer = document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest("[data-favorite-station-id]");
+    let target = cards.includes(elementUnderPointer) ? elementUnderPointer : null;
+
+    if (!target) {
+      let nearestDistance = Infinity;
+      cards.forEach((card) => {
+        const rect = card.getBoundingClientRect();
+        const distanceX = Math.max(
+          rect.left - event.clientX,
+          0,
+          event.clientX - rect.right
+        );
+        const distanceY = Math.max(
+          rect.top - event.clientY,
+          0,
+          event.clientY - rect.bottom
+        );
+        const distance = distanceX ** 2 + distanceY ** 2;
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          target = card;
+        }
+      });
+    }
+
+    const targetId = target?.getAttribute("data-favorite-station-id");
+    const targetRect = target?.getBoundingClientRect();
+    if (!targetId || !targetRect) return;
+
+    const isHorizontal = cards.some(
+      (card) =>
+        card !== target &&
+        Math.abs(card.getBoundingClientRect().top - targetRect.top) <
+          targetRect.height / 2
+    );
+    const coordinate = isHorizontal ? event.clientX : event.clientY;
+    const midpoint = isHorizontal
+      ? targetRect.left + targetRect.width / 2
+      : targetRect.top + targetRect.height / 2;
+    const position = coordinate < midpoint ? "before" : "after";
+
+    drag.targetId = targetId;
+    drag.position = position;
+    const targetIndex = cards.indexOf(target);
+    const neighbor =
+      cards[targetIndex + (position === "before" ? -1 : 1)];
+    const neighborRect = neighbor?.getBoundingClientRect();
+    const neighborIsInSameRow =
+      neighborRect &&
+      Math.abs(neighborRect.top - targetRect.top) < targetRect.height / 2;
+    const markerSize = 6;
+
+    let indicatorStyle;
+    if (neighborRect && neighborIsInSameRow) {
+      indicatorStyle = {
+        left:
+          (position === "before"
+            ? neighborRect.right + targetRect.left
+            : targetRect.right + neighborRect.left) /
+            2 -
+          markerSize / 2,
+        top: targetRect.top,
+        width: markerSize,
+        height: targetRect.height,
+      };
+    } else if (neighborRect) {
+      indicatorStyle = {
+        left: targetRect.left,
+        top:
+          (position === "before"
+            ? neighborRect.bottom + targetRect.top
+            : targetRect.bottom + neighborRect.top) /
+            2 -
+          markerSize / 2,
+        width: targetRect.width,
+        height: markerSize,
+      };
+    } else {
+      indicatorStyle = {
+        left: targetRect.left,
+        top: position === "before" ? targetRect.top - markerSize : targetRect.bottom,
+        width: targetRect.width,
+        height: markerSize,
+      };
+    }
+
+    setFavoriteDropTarget({
+      stationId: targetId,
+      position,
+      style: indicatorStyle,
+    });
+  };
+
+  const finishFavoriteDrag = (event) => {
+    const drag = favoriteDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    if (drag.sourceId !== drag.targetId && drag.position) {
+      setFavoriteStations((favorites) => {
+        const sourceIndex = favorites.findIndex(
+          (station) => getStationId(station) === drag.sourceId
+        );
+        const targetIndex = favorites.findIndex(
+          (station) => getStationId(station) === drag.targetId
+        );
+        if (sourceIndex === -1 || targetIndex === -1) return favorites;
+
+        const reorderedFavorites = [...favorites];
+        const [station] = reorderedFavorites.splice(sourceIndex, 1);
+        let insertionIndex = targetIndex + (drag.position === "after" ? 1 : 0);
+        if (sourceIndex < insertionIndex) insertionIndex -= 1;
+        reorderedFavorites.splice(insertionIndex, 0, station);
+        return reorderedFavorites;
+      });
+    }
+
+    favoriteDragRef.current = null;
+    setDraggedFavoriteId(null);
+    setFavoriteDropTarget(null);
+  };
+
+  const cancelFavoriteDrag = () => {
+    favoriteDragRef.current = null;
+    setDraggedFavoriteId(null);
+    setFavoriteDropTarget(null);
   };
   const handleDrawerOpen = () => {
     setOpen(true);
@@ -558,9 +755,14 @@ export default function MiniDrawer() {
         ? [currentStation]
         : stations;
 
-    return [...displayedStations]
-      .sort((a, b) => b.clickcount - a.clickcount)
-      .filter((station) => station.url_resolved.slice(-4) !== "m3u8");
+    const orderedStations =
+      activeView === "favorites"
+        ? displayedStations
+        : [...displayedStations].sort((a, b) => b.clickcount - a.clickcount);
+
+    return orderedStations.filter(
+      (station) => station.url_resolved.slice(-4) !== "m3u8"
+    );
   }, [activeView, currentStation, favoriteStations, stations]);
 
   useEffect(() => {
@@ -807,14 +1009,81 @@ export default function MiniDrawer() {
                       streamMetadata.stationId === getStationId(item)
                         ? streamMetadata
                         : null;
+                    const stationArtworkUrl =
+                      item.favicon || RADIO_FALLBACK_IMAGE;
+                    const trackArtworkUrl =
+                      isCurrentStationCard && cardMetadata
+                        ? cardMetadata.artworkUrl
+                        : null;
+                    const cardArtworkUrl =
+                      trackArtworkUrl || stationArtworkUrl;
 
                     return (
                     <Card
-                      className={classes.rootCard}
+                      className={clsx(classes.rootCard, {
+                        [classes.favoriteDragging]:
+                          getStationId(item) === draggedFavoriteId,
+                      })}
                       key={getStationId(item)}
+                      data-favorite-station-id={
+                        activeView === "favorites"
+                          ? getStationId(item)
+                          : undefined
+                      }
                     >
                       <div className={classes.details}>
                         <div className={classes.controls}>
+                          <IconButton
+                            className={classes.cardPlayButton}
+                            aria-label={
+                              playingStationId === getStationId(item) &&
+                              isPlaying
+                                ? `Pause ${item.name}`
+                                : `Play ${item.name}`
+                            }
+                            onClick={() => {
+                              handleStationPlay(item);
+                            }}
+                          >
+                            {playingStationId === getStationId(item) &&
+                            isPlaying ? (
+                              <PauseCircleFilledIcon />
+                            ) : (
+                              <PlayCircleFilledIcon />
+                            )}
+                          </IconButton>
+                          {activeView === "favorites" && (
+                            <Tooltip title="Drag to reorder">
+                              <IconButton
+                                className={classes.favoriteDragHandle}
+                                aria-label={`Reorder ${item.name}`}
+                                onPointerDown={(event) =>
+                                  startFavoriteDrag(event, item)
+                                }
+                                onPointerMove={updateFavoriteDrag}
+                                onPointerUp={finishFavoriteDrag}
+                                onPointerCancel={cancelFavoriteDrag}
+                              >
+                                <DragIndicatorIcon />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          <Tooltip title="Play in pop-up window">
+                            <IconButton
+                              className={classes.popupPlayButton}
+                              aria-label="play/pause"
+                              onClick={() => {
+                                setstranaDisplay(item.name);
+                                openInNewTab(
+                                  item.url_resolved,
+                                  item.name,
+                                  item.favicon
+                                );
+                              }}
+                            >
+                              <OpenInNewIcon />
+                            </IconButton>
+                          </Tooltip>
                           <Tooltip
                             title={
                               isFavorite(item)
@@ -837,39 +1106,6 @@ export default function MiniDrawer() {
                               )}
                             </IconButton>
                           </Tooltip>
-                          <IconButton
-                            aria-label={
-                              playingStationId === getStationId(item) &&
-                              isPlaying
-                                ? `Pause ${item.name}`
-                                : `Play ${item.name}`
-                            }
-                            onClick={() => {
-                              handleStationPlay(item);
-                            }}
-                          >
-                            {playingStationId === getStationId(item) &&
-                            isPlaying ? (
-                              <PauseIcon />
-                            ) : (
-                              <PlayArrowIcon />
-                            )}
-                          </IconButton>
-                          <Tooltip title="Play in pop-up window">
-                            <IconButton
-                              aria-label="play/pause"
-                              onClick={() => {
-                                setstranaDisplay(item.name);
-                                openInNewTab(
-                                  item.url_resolved,
-                                  item.name,
-                                  item.favicon
-                                );
-                              }}
-                            >
-                              <OpenInNewIcon />
-                            </IconButton>
-                          </Tooltip>
                         </div>
                         <CardContent className={classes.contentCard}>
                           <Typography component="div" variant="body1">
@@ -889,13 +1125,27 @@ export default function MiniDrawer() {
                         </CardContent>
                       </div>
                       <img
+                        key={cardArtworkUrl}
                         onClick={() => window.open(item.homepage, "_blank")}
                         style={{ objectFit: "contain", cursor: "pointer" }}
-                        src={item.favicon || RADIO_FALLBACK_IMAGE}
+                        src={cardArtworkUrl}
                         width="100"
                         height="100"
-                        alt={item.name}
+                        alt={
+                          trackArtworkUrl
+                            ? `${item.name} track artwork`
+                            : item.name
+                        }
                         onError={(event) => {
+                          if (
+                            trackArtworkUrl &&
+                            !event.currentTarget.dataset.stationArtworkFallback
+                          ) {
+                            event.currentTarget.dataset.stationArtworkFallback =
+                              "true";
+                            event.currentTarget.src = stationArtworkUrl;
+                            return;
+                          }
                           event.currentTarget.onerror = null;
                           event.currentTarget.src = RADIO_FALLBACK_IMAGE;
                         }}
@@ -917,6 +1167,15 @@ export default function MiniDrawer() {
           </Grid>
         </div>
       </main>
+      {activeView === "favorites" &&
+        favoriteDropTarget &&
+        favoriteDropTarget.stationId !== draggedFavoriteId && (
+          <div
+            className={classes.favoriteDropIndicator}
+            style={favoriteDropTarget.style}
+            aria-hidden="true"
+          />
+        )}
     </div>
   );
 }
