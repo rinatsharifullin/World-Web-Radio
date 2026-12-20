@@ -46,6 +46,21 @@ describe("live stream metadata", () => {
     }
   );
 
+  test.each([
+    "#EXTM3U",
+    "https://radio.example/track.mp3",
+    "StreamTitle=technical text",
+    "ICY-MetaData=1",
+  ])("ignores technical-looking track metadata %s", (title) => {
+    expect(parseStreamTitle(`StreamTitle='${title}';`)).toBeNull();
+  });
+
+  test("preserves normal punctuation in track titles", () => {
+    expect(
+      parseStreamTitle("StreamTitle='AC/DC - Artist & Song';")
+    ).toBe("AC/DC - Artist & Song");
+  });
+
   test("rejects malformed station IDs without making a network request", async () => {
     const response = await handler({
       httpMethod: "GET",

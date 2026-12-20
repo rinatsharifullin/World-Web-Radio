@@ -198,6 +198,9 @@ const useStyles = makeStyles((theme) => ({
     margin: 5,
     [theme.breakpoints.down("xs")]: {
       flexDirection: "row-reverse",
+      height: "auto",
+      minHeight: 100,
+      minWidth: 0,
     },
   },
   appBar: {
@@ -272,6 +275,28 @@ const useStyles = makeStyles((theme) => ({
     paddingTop: 0,
     [theme.breakpoints.down("xs")]: {
       textAlign: "right",
+      width: "100%",
+      minWidth: 0,
+      boxSizing: "border-box",
+    },
+  },
+  stationCardName: {
+    [theme.breakpoints.down("xs")]: {
+      minWidth: 0,
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
+    },
+  },
+  trackTitle: {
+    minWidth: 0,
+    [theme.breakpoints.up("sm")]: {
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    },
+    [theme.breakpoints.down("xs")]: {
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
     },
   },
   details: {
@@ -1121,7 +1146,11 @@ export default function MiniDrawer() {
                           </Tooltip>
                         </div>
                         <CardContent className={classes.contentCard}>
-                          <Typography component="div" variant="body1">
+                          <Typography
+                            className={classes.stationCardName}
+                            component="div"
+                            variant="body1"
+                          >
                             {item.name}
                           </Typography>
                           {isCurrentStationCard &&
@@ -1130,7 +1159,7 @@ export default function MiniDrawer() {
                               <Typography
                                 component="div"
                                 variant="caption"
-                                noWrap
+                                className={classes.trackTitle}
                               >
                                 {cardMetadata.title}
                               </Typography>

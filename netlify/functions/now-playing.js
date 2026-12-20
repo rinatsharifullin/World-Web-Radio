@@ -7,6 +7,8 @@ const RADIO_BROWSER_HOST = "de1.api.radio-browser.info";
 const APPLE_SEARCH_HOST = "itunes.apple.com";
 const STATION_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TECHNICAL_TITLE_PATTERN =
+  /[#<>]|(?:https?:\/\/|www\.)|(?:streamtitle|streamurl|icy(?:-metadata|-metaint)?|bitrate)\s*[:=]|^\s*icy\s+\d{3}\b/i;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const metadataCache = new Map();
 const artworkCache = new Map();
@@ -221,6 +223,7 @@ function parseStreamTitle(metadata) {
   const title = match[2].trim();
   if (
     !title ||
+    TECHNICAL_TITLE_PATTERN.test(title) ||
     /^(?:unknown|now\s+playing\s+info\s+goes\s+here)$/i.test(title)
   ) {
     return null;
