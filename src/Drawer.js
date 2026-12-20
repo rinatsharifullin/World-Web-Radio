@@ -145,6 +145,10 @@ const useStyles = makeStyles((theme) => ({
   popupPlayButton: {
     padding: theme.spacing(1),
     marginLeft: "auto",
+    [theme.breakpoints.down("xs")]: {
+      marginLeft: 0,
+      marginRight: "auto",
+    },
   },
   favoriteDragHandle: {
     padding: theme.spacing(1),
@@ -192,6 +196,9 @@ const useStyles = makeStyles((theme) => ({
     height: 100,
     justifyContent: "space-between",
     margin: 5,
+    [theme.breakpoints.down("xs")]: {
+      flexDirection: "row-reverse",
+    },
   },
   appBar: {
     zIndex: theme.zIndex.drawer + 1,
@@ -263,6 +270,9 @@ const useStyles = makeStyles((theme) => ({
   contentCard: {
     // flex: "1 0 auto",
     paddingTop: 0,
+    [theme.breakpoints.down("xs")]: {
+      textAlign: "right",
+    },
   },
   details: {
     display: "flex",
@@ -274,6 +284,9 @@ const useStyles = makeStyles((theme) => ({
     display: "flex",
     alignItems: "center",
     width: "100%",
+    [theme.breakpoints.down("xs")]: {
+      flexDirection: "row-reverse",
+    },
     // paddingLeft: theme.spacing(1),
     // paddingBottom: theme.spacing(1),
   },
